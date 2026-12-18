@@ -4,13 +4,14 @@ const HELP = `What you can send:
 /tasks - everything still to do
 /today - your morning brief, as it is now
 /status - is everything working
+/sync - read new WhatsApp messages now, without waiting for the next batch
 
 To give a task a date, reply to its message with something like "25 dec" or "friday 5pm".`
 
 const endOfDay = (date) => makeDue(date.getFullYear(), date.getMonth() + 1, date.getDate())
 
 /** What the bot does with your taps and texts. `onChange` runs after a task changed. */
-export function createTalk({ tasks, todayText, statusText, onChange }) {
+export function createTalk({ tasks, todayText, statusText, startSync, onChange }) {
   function answerDate(task, due) {
     const updated = tasks.setDue(task.id, due)
     onChange()
@@ -48,6 +49,7 @@ export function createTalk({ tasks, todayText, statusText, onChange }) {
       }
       if (command === '/today') return { text: await todayText() }
       if (command === '/status') return { text: statusText() }
+      if (command === '/sync') return { text: startSync() }
       if (command.startsWith('/')) return { text: HELP }
 
       const task = repliedTaskId ? tasks.get(repliedTaskId) : tasks.lastQuestion()

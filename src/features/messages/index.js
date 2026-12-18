@@ -51,6 +51,7 @@ export function createMessages(db) {
     waiting(limit) {
       return db.prepare(`${withChat} where m.processed_at is null and m.deleted = 0 order by m.sent_at, m.rowid limit ?`).all(limit)
     },
+    countWaiting: () => db.prepare('select count(*) as n from messages where processed_at is null and deleted = 0').get().n,
     /** The few messages before these in a chat, so "same time tomorrow" makes sense. */
     before(chatId, sentAt, limit) {
       return db.prepare(`${withChat} where m.chat_id = ? and m.processed_at is not null and m.deleted = 0 and m.sent_at <= ?

@@ -38,6 +38,7 @@ printf '[Login]\nHandleLidSwitch=ignore\nHandleLidSwitchExternalPower=ignore\n' 
 ```
    Then restart the laptop once.
 3. Send `/status` to the bot. WhatsApp and Vox should say connected.
+4. Full test: let someone else write "Submit the DBMS assignment by tomorrow 5 pm" in a picked chat, then send `/sync` to the bot. An alert should come, and a task in Vox.
 
 ## 6. Alexa morning brief (optional, last)
 The brief becomes a link without a login. Anyone who has the link can read it.
@@ -55,6 +56,7 @@ The brief becomes a link without a login. Anyone who has the link can read it.
 - Stop or restart: `systemctl --user stop voxter`, `systemctl --user restart voxter`
 - Change chats: `npm run chats`, no restart needed
 - Last saved messages: `npm run recent`
+- Read new messages now, for testing: send `/sync` to the bot, or `npm run sync` while Voxter runs
 - After an update: `git pull && npm ci && npm test && systemctl --user restart voxter`
 - After a Node update: `npm run service` again
 

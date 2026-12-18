@@ -22,6 +22,7 @@ First time: follow `SETUP.md`.
 - `npm start`: run in this window. `npm run service`: run always, in the background.
 - `npm run link`, `npm run telegram`, `npm run vox`, `npm run alexa`: connect each service
 - `npm run chats`: pick chats. `npm run recent`: last 20 saved messages.
+- `npm run sync` (or `/sync` on Telegram): the AI reads new messages now, for testing.
 - `npm run check`: try every connection. `npm test`: run the tests.
 
 ## How it works
@@ -35,7 +36,7 @@ First time: follow `SETUP.md`.
 Each folder in `src/features` is one slice with its own data. `src/core` has the shared basics. `src/index.js` joins them.
 
 ## Current state
-Everything above is built. 46 tests pass, against fake Telegram, AI and Supabase services.
+Everything above is built. 51 tests pass, against fake Telegram, AI and Supabase services.
 Checked for real: the WhatsApp QR code shows, and the OpenRouter addresses exist.
 Not tried yet: a real WhatsApp account, real AI answers, the real Vox database, Telegram, a real PDF, the auto-start on Mint, and Alexa.
 

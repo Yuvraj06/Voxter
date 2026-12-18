@@ -26,7 +26,7 @@ function setup() {
     return { message_id: sent.length }
   } })
   const tasks = createTasks(db)
-  const talk = createTalk({ tasks, todayText: async () => 'brief', statusText: () => 'fine', onChange() {} })
+  const talk = createTalk({ tasks, todayText: async () => 'brief', statusText: () => 'fine', startSync: () => 'reading', onChange() {} })
   return { db, settings, telegram, tasks, talk, sent, setFail: (e) => { fail = e }, setUpdates: (u) => { updates = u } }
 }
 const text = (from, message, extra) => ({ update_id: 1, message: { text: message, from: { id: from }, chat: { type: 'private' }, ...extra } })
@@ -82,6 +82,12 @@ test('a reply gives the right task its date', async () => {
   t.setUpdates([text(ME, 'tomorrow')])
   await t.telegram.poll(t.talk)
   assert.deepEqual(t.tasks.open().map((x) => x.title).sort(), ['First', 'Second'])
+})
+
+test('/sync starts a sync, also when written to the bot by name', async () => {
+  const t = setup()
+  assert.equal((await t.talk.onText('/sync')).text, 'reading')
+  assert.equal((await t.talk.onText('/sync@voxter_bot')).text, 'reading')
 })
 
 test('buttons', async () => {

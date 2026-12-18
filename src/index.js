@@ -7,6 +7,7 @@ import { createSettings } from './core/settings.js'
 import { dayKey } from './core/time.js'
 import { createBrain } from './features/brain/index.js'
 import { createOpenRouter } from './features/brain/openrouter.js'
+import { answerRequest, WANTED } from './features/brain/request.js'
 import { createBrief } from './features/brief/index.js'
 import { createChats } from './features/chats/index.js'
 import { createMessages } from './features/messages/index.js'
@@ -81,7 +82,17 @@ const statusText = () => [
   brain ? brain.status() : 'AI: OPENROUTER_API_KEY is empty in .env',
   `Alexa brief: ${config.alexaBrief ? 'on' : 'off'}`,
 ].join('\n')
-const talk = createTalk({ tasks, todayText: () => brief.text(), statusText, onChange })
+/** Answers at once and sends the result later, so buttons keep working while the AI reads. */
+function startSync() {
+  if (!brain) return 'OPENROUTER_API_KEY is empty in .env, so I cannot read messages.'
+  const count = messages.countWaiting()
+  if (!count) return 'No new messages to read.'
+  brain.readNow()
+    .catch((error) => `Sync failed: ${error.message}`)
+    .then((text) => { telegram.queue({ text }); deliver() })
+  return `Reading ${count} messages now. This can take a minute or two.`
+}
+const talk = createTalk({ tasks, todayText: () => brief.text(), statusText, startSync, onChange })
 const watch = createWatch({ telegram, status: () => whatsapp.status })
 
 if (!telegram.paired()) log('Telegram is not connected yet. Run "npm run telegram", then start again.')
@@ -101,7 +112,11 @@ const loops = [
     settings.forgetOldMarks((now - KEEP_MESSAGES) * 1000)
   }),
 ]
-if (brain) loops.push(every(20 * SECOND, 'Reading messages', () => brain.tick()))
+if (brain) {
+  settings.remove(WANTED)
+  loops.push(every(20 * SECOND, 'Reading messages', () => brain.tick()))
+  loops.push(every(SECOND, 'Manual sync', () => answerRequest(settings, brain)))
+}
 else log('OPENROUTER_API_KEY is empty, so messages are only saved for now.')
 if (config.alexaBrief) loops.push(every(10 * MINUTE, 'Alexa brief', () => brief.publish()))
 

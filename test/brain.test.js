@@ -5,6 +5,7 @@ import { openDb } from '../src/core/db.js'
 import { createSettings } from '../src/core/settings.js'
 import { dayKey, makeDue, toSeconds } from '../src/core/time.js'
 import { createBrain } from '../src/features/brain/index.js'
+import { answerRequest, RESULT, WANTED } from '../src/features/brain/request.js'
 import { AiError, createOpenRouter, parseJson } from '../src/features/brain/openrouter.js'
 import { createChats } from '../src/features/chats/index.js'
 import { createMessages } from '../src/features/messages/index.js'
@@ -199,6 +200,47 @@ test('a photo waits for its file, then goes to the writer as an image', async ()
   t.messages.setFile('c@g.us', id, path)
   await t.brain.tick(new Date(now.getTime() + HOUR * 1000))
   assert.deepEqual(images, [`data:image/jpeg;base64,${Buffer.from('jpg').toString('base64')}`])
+})
+
+test('a manual sync reads everything now, also at night', async () => {
+  const t = setup({ write: async () => ({ items: [] }) })
+  for (let i = 0; i < 45; i++) t.receive(`message ${i}`, { age: 5 })
+  const night = new Date(2026, 11, 18, 23, 30)
+  assert.equal(await t.brain.tick(now), true) // 40 waiting make a batch
+  assert.equal(await t.brain.tick(now), false)
+  assert.match(await t.brain.readNow(() => night), /^Read 5 messages, found 0 things\.\nAI requests today: 4 of 50\.$/)
+  assert.match(await t.brain.readNow(() => night), /^No new messages/)
+})
+
+test('a manual sync says why it stopped', async () => {
+  const busy = setup({ write: async () => { throw new AiError('busy', { retry: true }) } })
+  busy.receive('a')
+  assert.match(await busy.brain.readNow(() => now), /^Nothing was read\.\nProblem: busy\n1 still waiting\./)
+  const spent = setup({ write: async () => ({ items: [] }) }, { dailyRequests: 1 })
+  spent.receive('a')
+  assert.match(await spent.brain.readNow(() => now), /used up/)
+  assert.deepEqual(spent.calls, [])
+  const photo = setup({ write: async () => ({ items: [] }) })
+  photo.receive('', { media: 'photo', age: 5 })
+  assert.match(await photo.brain.readNow(() => now), /1 still waiting for a photo/)
+})
+
+test('the timer and a manual sync never read the same message twice', async () => {
+  const t = setup({ write: async () => { await new Promise((r) => setTimeout(r, 5)); return { items: [item()] } } })
+  t.receive('DBMS due monday')
+  await Promise.all([t.brain.tick(now), t.brain.readNow(() => now), t.brain.readNow(() => now)])
+  assert.equal(t.calls.filter((c) => c === 'write').length, 1)
+  assert.equal(t.tasks.open().length, 1)
+})
+
+test('"npm run sync" is answered once through the database', async () => {
+  const t = setup({ write: async () => ({ items: [] }) })
+  await answerRequest(t.settings, t.brain)
+  assert.equal(t.settings.get(RESULT), null)
+  t.settings.set(WANTED, 1)
+  await answerRequest(t.settings, t.brain)
+  assert.match(t.settings.get(RESULT), /No new messages/)
+  assert.equal(t.settings.get(WANTED), null)
 })
 
 test('the OpenRouter client: shapes, errors, and JSON in a code block', async (t) => {

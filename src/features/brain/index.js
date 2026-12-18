@@ -125,52 +125,88 @@ export function createBrain({ db, settings, messages, tasks, updates, telegram, 
     }
   }
 
+  /** Reads one batch. Says how many messages and things, or null when there was nothing to read or it failed. */
+  async function readOnce(now, urgent = []) {
+    const batch = await nextBatch(Math.floor(now.getTime() / 1000))
+    if (!batch.length) return null
+    try {
+      const items = await readBatch(batch, now)
+      apply(items, batch, now)
+      failures = 0
+      pauseUntil = 0
+      lastProblem = null
+      log(`Read ${batch.length} messages, found ${items.length} things.`)
+      if (items.length) onChange()
+      return { messages: batch.length, things: items.length }
+    } catch (error) {
+      lastProblem = error.message
+      failures += 1
+      pauseUntil = now.getTime() + Math.min(60, 5 * 2 ** (failures - 1)) * 60_000
+      log('Could not read the messages:', error.message)
+      passOn(urgent)
+      if (error instanceof AiError && error.retry) return null
+      messages.countAttempt(batch)
+      const givenUp = batch.filter((m) => m.attempts + 1 >= MAX_ATTEMPTS)
+      if (givenUp.length) {
+        messages.markProcessed(givenUp)
+        const names = [...new Set(givenUp.map((m) => m.chat_name))].join(', ')
+        telegram.queue({ text: `I could not read ${givenUp.length} messages from ${names}. Please check them in WhatsApp.` })
+      }
+      return null
+    }
+  }
+
+  async function tick(now) {
+    const seconds = Math.floor(now.getTime() / 1000)
+    const waiting = messages.waiting(MAX_MESSAGES)
+    if (!waiting.length) return false
+    const urgent = waiting.filter((m) => !m.from_me && URGENT.test(m.text) && seconds - m.saved_at >= URGENT_WAIT)
+    const oldest = Math.min(...waiting.map((m) => m.saved_at))
+    const due = !isNight(now) && (waiting.length >= MAX_MESSAGES || seconds - oldest >= batchMinutes * 60)
+    if (!urgent.length && !due) return false
+
+    const allowed = dailyRequests - (urgent.length ? 0 : reserve)
+    if (now.getTime() < pauseUntil || used() + 2 > allowed) {
+      passOn(urgent)
+      if (used() + 2 > allowed && settings.firstTime(`limit:${usageKey()}:${urgent.length > 0}`)) log('Free AI requests are used up for now. Messages wait for the next day (5:30 am in India).')
+      return false
+    }
+    return Boolean(await readOnce(now, urgent))
+  }
+
+  async function readNow(now) {
+    const total = { messages: 0, things: 0 }
+    let problem = null
+    // Each round needs up to 2 requests. Stops at the daily limit, when nothing is left, or on the first failure.
+    while (messages.waiting(1).length) {
+      if (used() + 2 > dailyRequests) { problem = `The ${dailyRequests} AI requests for today are used up.`; break }
+      const read = await readOnce(now())
+      if (!read) { problem = lastProblem; break }
+      total.messages += read.messages
+      total.things += read.things
+    }
+    const left = messages.countWaiting()
+    return [
+      total.messages ? `Read ${total.messages} messages, found ${total.things} things.` : left ? 'Nothing was read.' : 'No new messages to read.',
+      problem && `Problem: ${problem}`,
+      left > 0 && `${left} still waiting${problem ? '' : ' for a photo or file to download. Try again in a minute'}.`,
+      `AI requests today: ${used()} of ${dailyRequests}.`,
+    ].filter(Boolean).join('\n')
+  }
+
+  // The timer and a manual sync must never read the same messages at once.
+  let queue = Promise.resolve()
+  const inTurn = (work) => {
+    const run = queue.then(work)
+    queue = run.catch(() => {})
+    return run
+  }
+
   return {
     status: () => `AI requests today: ${used()} of ${dailyRequests}${lastProblem ? `\nLast AI problem: ${lastProblem}` : ''}`,
-
     /** Called often. Reads only when a batch is due. */
-    async tick(now = new Date()) {
-      const seconds = Math.floor(now.getTime() / 1000)
-      const waiting = messages.waiting(MAX_MESSAGES)
-      if (!waiting.length) return false
-      const urgent = waiting.filter((m) => !m.from_me && URGENT.test(m.text) && seconds - m.saved_at >= URGENT_WAIT)
-      const oldest = Math.min(...waiting.map((m) => m.saved_at))
-      const due = !isNight(now) && (waiting.length >= MAX_MESSAGES || seconds - oldest >= batchMinutes * 60)
-      if (!urgent.length && !due) return false
-
-      const allowed = dailyRequests - (urgent.length ? 0 : reserve)
-      if (now.getTime() < pauseUntil || used() + 2 > allowed) {
-        passOn(urgent)
-        if (used() + 2 > allowed && settings.firstTime(`limit:${usageKey()}:${urgent.length > 0}`)) log('Free AI requests are used up for now. Messages wait for the next day (5:30 am in India).')
-        return false
-      }
-
-      const batch = await nextBatch(seconds)
-      if (!batch.length) return false
-      try {
-        const items = await readBatch(batch, now)
-        apply(items, batch, now)
-        failures = 0
-        lastProblem = null
-        log(`Read ${batch.length} messages, found ${items.length} things.`)
-        if (items.length) onChange()
-        return true
-      } catch (error) {
-        lastProblem = error.message
-        failures += 1
-        pauseUntil = now.getTime() + Math.min(60, 5 * 2 ** (failures - 1)) * 60_000
-        log('Could not read the messages:', error.message)
-        passOn(urgent)
-        if (error instanceof AiError && error.retry) return false
-        messages.countAttempt(batch)
-        const givenUp = batch.filter((m) => m.attempts + 1 >= MAX_ATTEMPTS)
-        if (givenUp.length) {
-          messages.markProcessed(givenUp)
-          const names = [...new Set(givenUp.map((m) => m.chat_name))].join(', ')
-          telegram.queue({ text: `I could not read ${givenUp.length} messages from ${names}. Please check them in WhatsApp.` })
-        }
-        return false
-      }
-    },
+    tick: (now = new Date()) => inTurn(() => tick(now)),
+    /** Reads everything waiting, whatever the time. Returns a line about the result. */
+    readNow: (now = () => new Date()) => inTurn(() => readNow(now)),
   }
 }

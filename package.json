@@ -17,7 +17,8 @@
     "vox": "node src/features/vox/login.js",
     "alexa": "node src/features/brief/setup.js",
     "check": "node src/features/checks/index.js",
-    "service": "bash setup/install-service.sh"
+    "service": "bash setup/install-service.sh",
+    "sync": "node src/features/brain/sync.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.120.1",
