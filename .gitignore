@@ -1,0 +1,6 @@
+CLAUDE.md
+.DS_Store
+node_modules/
+.env
+# WhatsApp login and saved messages. Treat like a password.
+data/

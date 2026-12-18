@@ -1,0 +1,28 @@
+{
+  "name": "voxter",
+  "version": "0.1.0",
+  "description": "Reads chosen WhatsApp chats and turns them into tasks, alerts and a morning brief.",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "chats": "node src/features/chats/picker.js",
+    "recent": "node src/features/messages/recent.js",
+    "test": "node --test",
+    "link": "node src/features/whatsapp/link.js",
+    "telegram": "node src/features/telegram/pair.js",
+    "vox": "node src/features/vox/login.js",
+    "alexa": "node src/features/brief/setup.js",
+    "check": "node src/features/checks/index.js",
+    "service": "bash setup/install-service.sh"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "2.120.1",
+    "baileys": "7.2.4",
+    "pino": "10.4.0",
+    "qrcode-terminal": "0.12.0"
+  }
+}
