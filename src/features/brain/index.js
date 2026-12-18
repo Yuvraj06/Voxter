@@ -23,8 +23,11 @@ const isPdf = (m) => m.media === 'document' && m.file_path?.endsWith('.pdf')
 const needsPicture = (m) => Boolean(m.file_path) && (m.media === 'photo' || (isPdf(m) && !m.file_text))
 const isNight = (now) => minutesOfDay(now) >= NIGHT_START || minutesOfDay(now) < NIGHT_END
 
-/** Reads waiting messages in batches, and turns them into tasks, updates and alerts. */
-export function createBrain({ db, settings, messages, tasks, updates, telegram, ai, dailyRequests, batchMinutes, onChange }) {
+/**
+ * Reads waiting messages in batches, and turns them into tasks, updates and alerts.
+ * `ai` is OpenRouter, `backup` is Gemini. Either may be missing. Gemini is used when OpenRouter is out of requests or fails.
+ */
+export function createBrain({ db, settings, messages, tasks, updates, telegram, ai, dailyRequests, backup = null, backupRequests = 0, batchMinutes, onChange }) {
   const reserve = Math.min(10, Math.floor(dailyRequests / 5))
   // OpenRouter counts free requests per UTC day.
   const usageKey = () => `ai.used.${new Date().toISOString().slice(0, 10)}`
@@ -33,6 +36,12 @@ export function createBrain({ db, settings, messages, tasks, updates, telegram, 
     decide: (...args) => { settings.set(usageKey(), used() + 1); return ai.decide(...args) },
     write: (...args) => { settings.set(usageKey(), used() + 1); return ai.write(...args) },
   }
+  // Google counts per day in California.
+  const backupKey = () => `gemini.used.${new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' })}`
+  const backupUsed = () => Number(settings.get(backupKey()) ?? 0)
+  const countedBackup = backup && { write: (...args) => { settings.set(backupKey(), backupUsed() + 1); return backup.write(...args) } }
+  const mainLeft = (limit = dailyRequests) => Boolean(ai) && used() + 2 <= limit
+  const backupLeft = () => Boolean(backup) && backupUsed() < backupRequests
   let failures = 0
   let pauseUntil = 0
   let lastProblem = null
@@ -97,24 +106,40 @@ export function createBrain({ db, settings, messages, tasks, updates, telegram, 
     })
   }
 
-  async function readBatch(batch, now) {
+  async function write(model, list, now) {
+    const chats = [...new Set(list.map((m) => m.chat_id))]
+    const earlier = chats.flatMap((id) => messages.before(id, list.find((m) => m.chat_id === id).sent_at, 5))
+    const items = await writeItems(model, { messages: list, earlier, tasks: tasks.active().slice(0, 40), images: await loadImages(list), now })
+    if (!items) throw new AiError('The model did not answer in the right shape.', { retry: false })
+    return items
+  }
+
+  /** `mainLimit` is how many OpenRouter requests may be used up today for this batch. */
+  async function readBatch(batch, now, mainLimit) {
     // Voice notes, videos and files that never arrived have nothing to read.
     const readable = batch.filter((m) => m.text || m.file_text || m.file_name || needsPicture(m))
     if (!readable.length) return []
+    if (!mainLeft(mainLimit)) return write(countedBackup, readable, now)
+
     let kept = readable
     try {
-      kept = await sortMessages(counted, readable)
+      try {
+        kept = await sortMessages(counted, readable)
+      } catch (error) {
+        // If only the sorter is in trouble, the writer can still do the whole job.
+        log('Sorting failed, reading everything instead:', error.message)
+      }
+      return kept.length ? await write(counted, kept, now) : []
     } catch (error) {
-      // If only the sorter is in trouble, the writer can still do the whole job.
-      log('Sorting failed, reading everything instead:', error.message)
+      if (!backupLeft()) throw error
+      log('OpenRouter failed, using Gemini:', error.message)
+      try {
+        return await write(countedBackup, kept, now)
+      } catch (second) {
+        // Only when both say the messages are the problem, they count as unreadable.
+        throw new AiError(`${error.message} Backup: ${second.message}`, { retry: Boolean(error.retry || second.retry) })
+      }
     }
-    if (!kept.length) return []
-
-    const chats = [...new Set(kept.map((m) => m.chat_id))]
-    const earlier = chats.flatMap((id) => messages.before(id, kept.find((m) => m.chat_id === id).sent_at, 5))
-    const items = await writeItems(counted, { messages: kept, earlier, tasks: tasks.active().slice(0, 40), images: await loadImages(kept), now })
-    if (!items) throw new AiError('The model did not answer in the right shape.', { retry: false })
-    return items
   }
 
   /** Sends an urgent looking message as it is, once, when the AI cannot read it now. */
@@ -126,11 +151,11 @@ export function createBrain({ db, settings, messages, tasks, updates, telegram, 
   }
 
   /** Reads one batch. Says how many messages and things, or null when there was nothing to read or it failed. */
-  async function readOnce(now, urgent = []) {
+  async function readOnce(now, urgent = [], mainLimit = dailyRequests) {
     const batch = await nextBatch(Math.floor(now.getTime() / 1000))
     if (!batch.length) return null
     try {
-      const items = await readBatch(batch, now)
+      const items = await readBatch(batch, now, mainLimit)
       apply(items, batch, now)
       failures = 0
       pauseUntil = 0
@@ -166,20 +191,26 @@ export function createBrain({ db, settings, messages, tasks, updates, telegram, 
     if (!urgent.length && !due) return false
 
     const allowed = dailyRequests - (urgent.length ? 0 : reserve)
-    if (now.getTime() < pauseUntil || used() + 2 > allowed) {
+    const outOfRequests = !mainLeft(allowed) && !backupLeft()
+    if (now.getTime() < pauseUntil || outOfRequests) {
       passOn(urgent)
-      if (used() + 2 > allowed && settings.firstTime(`limit:${usageKey()}:${urgent.length > 0}`)) log('Free AI requests are used up for now. Messages wait for the next day (5:30 am in India).')
+      if (outOfRequests && settings.firstTime(`limit:${usageKey()}:${urgent.length > 0}`)) log('Free AI requests are used up for now. Messages wait for the next day (5:30 am in India).')
       return false
     }
-    return Boolean(await readOnce(now, urgent))
+    return Boolean(await readOnce(now, urgent, allowed))
   }
+
+  const usageText = () => `AI requests today: ${[
+    ai && `${used()} of ${dailyRequests}`,
+    backup && `Gemini backup ${backupUsed()} of ${backupRequests}`,
+  ].filter(Boolean).join(', ')}.`
 
   async function readNow(now) {
     const total = { messages: 0, things: 0 }
     let problem = null
     // Each round needs up to 2 requests. Stops at the daily limit, when nothing is left, or on the first failure.
     while (messages.waiting(1).length) {
-      if (used() + 2 > dailyRequests) { problem = `The ${dailyRequests} AI requests for today are used up.`; break }
+      if (!mainLeft() && !backupLeft()) { problem = 'The AI requests for today are used up.'; break }
       const read = await readOnce(now())
       if (!read) { problem = lastProblem; break }
       total.messages += read.messages
@@ -190,7 +221,7 @@ export function createBrain({ db, settings, messages, tasks, updates, telegram, 
       total.messages ? `Read ${total.messages} messages, found ${total.things} things.` : left ? 'Nothing was read.' : 'No new messages to read.',
       problem && `Problem: ${problem}`,
       left > 0 && `${left} still waiting${problem ? '' : ' for a photo or file to download. Try again in a minute'}.`,
-      `AI requests today: ${used()} of ${dailyRequests}.`,
+      usageText(),
     ].filter(Boolean).join('\n')
   }
 
@@ -203,7 +234,7 @@ export function createBrain({ db, settings, messages, tasks, updates, telegram, 
   }
 
   return {
-    status: () => `AI requests today: ${used()} of ${dailyRequests}${lastProblem ? `\nLast AI problem: ${lastProblem}` : ''}`,
+    status: () => `${usageText()}${lastProblem ? `\nLast AI problem: ${lastProblem}` : ''}`,
     /** Called often. Reads only when a batch is due. */
     tick: (now = new Date()) => inTurn(() => tick(now)),
     /** Reads everything waiting, whatever the time. Returns a line about the result. */

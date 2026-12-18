@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 400" role="img" aria-labelledby="t d" font-family="-apple-system, 'Segoe UI', Roboto, Ubuntu, 'Helvetica Neue', Arial, sans-serif">
+  <title id="t">Voxter</title>
+  <desc id="d">A WhatsApp message about an assignment becomes a task with a due date and a reminder.</desc>
+  <rect width="1200" height="400" rx="16" fill="#171C26"/>
+
+  <text x="64" y="184" font-size="72" font-weight="700" fill="#F4F1EA">Voxter</text>
+  <text x="64" y="232" font-size="24" fill="#A9B4C6">Class chats in.</text>
+  <text x="64" y="264" font-size="24" fill="#A9B4C6">Deadlines and reminders out.</text>
+
+  <rect x="480" y="80" width="336" height="112" rx="16" fill="#262E3D"/>
+  <text x="504" y="116" font-size="16" font-weight="600" fill="#8CD1B3">CSE 3rd year</text>
+  <text x="504" y="144" font-size="18" fill="#E6E9EF">DBMS assignment 3 kal 5 baje</text>
+  <text x="504" y="170" font-size="18" fill="#E6E9EF">tak submit karna hai</text>
+
+  <path d="M648 192 V268 H768" fill="none" stroke="#5B6880" stroke-width="2"/>
+  <path d="M760 260 L770 268 L760 276" fill="none" stroke="#5B6880" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <rect x="784" y="208" width="352" height="112" rx="16" fill="#F4F1EA"/>
+  <rect x="808" y="232" width="24" height="24" rx="6" fill="none" stroke="#B87420" stroke-width="2"/>
+  <text x="848" y="251" font-size="18" font-weight="600" fill="#171C26">Submit DBMS assignment 3</text>
+  <text x="848" y="278" font-size="16" fill="#4C586C">Due tomorrow, 5:00 pm</text>
+  <text x="848" y="302" font-size="16" fill="#8A5413">Reminder at 7:30 am</text>
+</svg>

@@ -16,7 +16,8 @@ An assistant should stop there, ask, and wait. Never ask for a password, token o
 1. `cp .env.example .env`
 2. Telegram: message @BotFather, send `/newbot`, put the token in `.env` as `TELEGRAM_BOT_TOKEN`.
 3. OpenRouter: make a key at https://openrouter.ai/settings/keys, put it in `.env` as `OPENROUTER_API_KEY`.
-4. OpenRouter blocks free models that log or train unless you allow them: https://openrouter.ai/settings/privacy
+4. Optional backup: make a Gemini key at https://aistudio.google.com/apikey, put it in `.env` as `GEMINI_API_KEY`. It is used only when OpenRouter runs out or fails.
+5. OpenRouter blocks free models that log or train unless you allow them: https://openrouter.ai/settings/privacy
 
 ## 3. Connect (You, each in a real terminal window)
 1. `npm run telegram`: scan or open the link, press Start.
@@ -25,7 +26,7 @@ An assistant should stop there, ask, and wait. Never ask for a password, token o
 4. `npm run chats`: pick only the chats that matter. Their messages go to the AI, including what other people write.
 
 ## 4. Check
-`npm run check` tries every connection and says how to fix what is missing. It uses 2 AI requests.
+`npm run check` tries every connection and says how to fix what is missing. It uses 2 OpenRouter requests, and 1 of Gemini if it has a key.
 Go on when it says "Everything works."
 
 ## 5. Keep it running

@@ -26,7 +26,7 @@ while (!result && Date.now() - start < (picked ? FINISH_WITHIN : ANSWER_WITHIN))
 }
 if (!picked && !result) {
   takeRequest(settings)
-  console.log('Voxter is not running, or has no OPENROUTER_API_KEY. Start it with "npm start" or "npm run service", then try again.')
+  console.log('Voxter is not running, or has no AI key. Start it with "npm start" or "npm run service", then try again.')
 } else console.log(result ?? 'Still not done. Look at the log of the app.')
 db.close()
 process.exit(result ? 0 : 1)

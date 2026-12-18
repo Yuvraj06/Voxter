@@ -11,6 +11,7 @@ It puts tasks in Vox, sends alerts and reminders on Telegram, and can give a mor
 - Baileys (npm package `baileys`, version pinned): reads WhatsApp without a browser, so it is light
 - SQLite on the laptop: the WhatsApp login, messages, tasks and outgoing alerts, in `data/`
 - OpenRouter free models: sorting and summaries
+- Gemini (optional): backup when OpenRouter runs out or fails. Same model as the Vox app.
 - Telegram bot: phone notifications and buttons
 - Supabase: the same project as Vox. Tasks go into the Vox tables, the Alexa brief into a public bucket.
 - poppler-utils: reads PDFs
@@ -36,8 +37,8 @@ First time: follow `SETUP.md`.
 Each folder in `src/features` is one slice with its own data. `src/core` has the shared basics. `src/index.js` joins them.
 
 ## Current state
-Everything above is built. 51 tests pass, against fake Telegram, AI and Supabase services.
-Checked for real: the WhatsApp QR code shows, and the OpenRouter addresses exist.
+Everything above is built. 56 tests pass, against fake Telegram, AI and Supabase services.
+Checked for real: the WhatsApp QR code shows, the OpenRouter addresses exist, and Gemini accepts the shape of our requests.
 Not tried yet: a real WhatsApp account, real AI answers, the real Vox database, Telegram, a real PDF, the auto-start on Mint, and Alexa.
 
 ## In progress
@@ -54,7 +55,7 @@ Not tried yet: a real WhatsApp account, real AI answers, the real Vox database, 
 - 2026-12-18: The main WhatsApp number is used, there is no spare one. So: read only, no read receipts, no online status, no full history, slow reconnects. After a logout or refusal it stays off until `npm run link`.
 - 2026-12-18: Unpicked chats are dropped in memory, before saving. Baileys' own ignore setting is not used, because it answers every skipped message with an error, which a normal WhatsApp Web does not do.
 - 2026-12-18: Two models. `nvidia/nemotron-3.5-decision-8b:free` sorts, but cannot write text. `nvidia/nemotron-3.5-super-vl:free` writes and reads images, with `google/gemma-4-31b-it:free` as backup.
-- 2026-12-18: Starting with the free 50 requests a day. 10 are kept for urgent messages. When none are left, urgent looking messages are passed on as they are.
+- 2026-12-18: Starting with the free 50 requests a day. 10 are kept for urgent messages. When none are left Gemini takes over, up to 20 requests a day. Without Gemini, urgent looking messages are passed on as they are.
 - 2026-12-18: Providers that log or train on messages are accepted.
 - 2026-12-18: When the sorter is unsure the message is kept. A missed deadline is worse than one extra alert.
 - 2026-12-18: Two morning reminders per task, the day before and the day itself, in one 7:30 message. Plus one hour before, only for tasks with a time.

@@ -5,6 +5,7 @@ import { openDb } from '../src/core/db.js'
 import { createSettings } from '../src/core/settings.js'
 import { dayKey, makeDue, toSeconds } from '../src/core/time.js'
 import { createBrain } from '../src/features/brain/index.js'
+import { createGemini } from '../src/features/brain/gemini.js'
 import { answerRequest, RESULT, WANTED } from '../src/features/brain/request.js'
 import { AiError, createOpenRouter, parseJson } from '../src/features/brain/openrouter.js'
 import { createChats } from '../src/features/chats/index.js'
@@ -16,7 +17,7 @@ import { createUpdates } from '../src/features/updates/index.js'
 const now = new Date(2026, 11, 18, 14, 0)
 const HOUR = 3600
 
-function setup(ai, { dailyRequests = 50 } = {}) {
+function setup(ai, { dailyRequests = 50, backup = null, backupRequests = 20 } = {}) {
   const db = openDb(':memory:')
   const settings = createSettings(db)
   const chats = createChats(db)
@@ -31,7 +32,7 @@ function setup(ai, { dailyRequests = 50 } = {}) {
     write: async (a) => { calls.push('write'); return ai.write(a) },
   }
   let changes = 0
-  const brain = createBrain({ db, settings, messages, tasks, updates, telegram, ai: spy, dailyRequests, batchMinutes: 45, onChange: () => { changes += 1 } })
+  const brain = createBrain({ db, settings, messages, tasks, updates, telegram, ai: ai && spy, dailyRequests, backup, backupRequests, batchMinutes: 45, onChange: () => { changes += 1 } })
   let n = 0
   const receive = (text, { age = HOUR, ...extra } = {}) => {
     const id = extra.id ?? `id${++n}`
@@ -241,6 +242,71 @@ test('"npm run sync" is answered once through the database', async () => {
   await answerRequest(t.settings, t.brain)
   assert.match(t.settings.get(RESULT), /No new messages/)
   assert.equal(t.settings.get(WANTED), null)
+})
+
+const gemini = (answer = async () => ({ items: [item()] })) => {
+  const calls = []
+  return { calls, write: async (a) => { calls.push(a.text); return answer(a) } }
+}
+
+test('Gemini steps in when OpenRouter is used up, also for normal messages', async () => {
+  const backup = gemini()
+  const t = setup({ write: async () => ({ items: [] }) }, { dailyRequests: 10, backup, backupRequests: 1 })
+  t.settings.set(`ai.used.${new Date().toISOString().slice(0, 10)}`, 8)
+  t.receive('DBMS due monday')
+  assert.equal(await t.brain.tick(now), true)
+  assert.deepEqual([t.calls.length, backup.calls.length, t.tasks.open().length], [0, 1, 1])
+  t.receive('another one')
+  assert.equal(await t.brain.tick(now), false)
+  assert.equal(backup.calls.length, 1)
+})
+
+test('Gemini steps in when OpenRouter fails, and reads only what was kept', async () => {
+  const backup = gemini()
+  const t = setup({ decide: async () => ({ m1: choice('ignore') }), write: async () => { throw new AiError('busy', { retry: true }) } }, { backup })
+  t.receive('lol'); t.receive('DBMS due monday')
+  assert.equal(await t.brain.tick(now), true)
+  assert.equal(t.tasks.open().length, 1)
+  assert.doesNotMatch(backup.calls[0], /lol/)
+})
+
+test('Gemini stays out of it while OpenRouter works', async () => {
+  const backup = gemini()
+  const t = setup({ write: async () => ({ items: [] }) }, { backup })
+  t.receive('a')
+  await t.brain.tick(now)
+  assert.equal(backup.calls.length, 0)
+  assert.match(t.brain.status(), /2 of 50, Gemini backup 0 of 20/)
+})
+
+test('both failing keeps the messages, and Gemini alone is enough', async () => {
+  const down = gemini(async () => { throw new AiError('down', { retry: true }) })
+  const t = setup({ write: async () => { throw new AiError('shape', { retry: false }) } }, { backup: down })
+  t.receive('a')
+  await t.brain.tick(now)
+  assert.equal(t.messages.waiting(10)[0].attempts, 0)
+  const alone = setup(null, { backup: gemini() })
+  alone.receive('DBMS due monday')
+  assert.equal(await alone.brain.tick(now), true)
+  assert.equal(alone.tasks.open().length, 1)
+})
+
+test('the Gemini client: shape, thoughts, images and errors', async (t) => {
+  const ai = createGemini({ key: 'secret', model: 'g' })
+  let reply
+  let sent
+  t.mock.method(globalThis, 'fetch', async (url, o) => { sent = { url, headers: o.headers, body: JSON.parse(o.body) }; return new Response(JSON.stringify(reply.body), { status: reply.status ?? 200 }) })
+  reply = { body: { candidates: [{ content: { parts: [{ text: '{"no":1}', thought: true }, { text: '{"items":' }, { text: '[]}' }] } }] } }
+  assert.deepEqual(await ai.write({ system: 's', text: 't', images: ['data:image/jpeg;base64,aGk='], schema: { type: 'object' } }), { items: [] })
+  assert.deepEqual(sent.body.contents[0].parts, [{ text: 't' }, { inlineData: { mimeType: 'image/jpeg', data: 'aGk=' } }])
+  assert.doesNotMatch(sent.url, /secret/)
+  const ask = () => ai.write({ system: '', text: '', images: [], schema: {} })
+  for (const [status, message, retry] of [[429, 'quota', true], [400, 'API key not valid', true], [400, 'bad image', false], [503, 'busy', true]]) {
+    reply = { status, body: { error: { message } } }
+    await assert.rejects(ask(), (e) => e instanceof AiError && e.retry === retry)
+  }
+  reply = { body: { candidates: [] } }
+  await assert.rejects(ask(), AiError)
 })
 
 test('the OpenRouter client: shapes, errors, and JSON in a code block', async (t) => {

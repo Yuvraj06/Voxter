@@ -41,6 +41,10 @@ export const config = {
   sorterModel: env('SORTER_MODEL', 'nvidia/nemotron-3.5-decision-8b:free'),
   writerModels: env('WRITER_MODELS', 'nvidia/nemotron-3.5-super-vl:free,google/gemma-4-31b-it:free').split(',').map((m) => m.trim()).filter(Boolean),
   dailyRequests: number('OPENROUTER_DAILY_LIMIT', 50),
+  // Optional. Steps in when OpenRouter has no requests left or does not answer.
+  geminiKey: env('GEMINI_API_KEY'),
+  geminiModel: env('GEMINI_MODEL', 'gemini-3.5-flash-lite'),
+  geminiRequests: number('GEMINI_DAILY_LIMIT', 20),
   batchMinutes: number('BATCH_MINUTES', 45),
   morning: clock('MORNING_TIME', '7:30'),
   // Both are public: the Vox website ships them to every visitor. The login is what protects the data.

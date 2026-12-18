@@ -6,6 +6,7 @@ import { every } from './core/loop.js'
 import { createSettings } from './core/settings.js'
 import { dayKey } from './core/time.js'
 import { createBrain } from './features/brain/index.js'
+import { createGemini } from './features/brain/gemini.js'
 import { createOpenRouter } from './features/brain/openrouter.js'
 import { answerRequest, WANTED } from './features/brain/request.js'
 import { createBrief } from './features/brief/index.js'
@@ -60,10 +61,11 @@ function syncVox() {
 const deliver = () => telegram.flush().catch((error) => log('Telegram is not reachable, messages wait:', error.message))
 const onChange = () => { syncVox(); deliver() }
 
-const brain = config.openRouterKey && createBrain({
+const brain = (config.openRouterKey || config.geminiKey) && createBrain({
   db, settings, messages, tasks, updates, telegram, onChange,
-  ai: createOpenRouter({ key: config.openRouterKey, sorterModel: config.sorterModel, writerModels: config.writerModels }),
-  dailyRequests: config.dailyRequests, batchMinutes: config.batchMinutes,
+  ai: config.openRouterKey ? createOpenRouter({ key: config.openRouterKey, sorterModel: config.sorterModel, writerModels: config.writerModels }) : null,
+  backup: config.geminiKey ? createGemini({ key: config.geminiKey, model: config.geminiModel }) : null,
+  dailyRequests: config.dailyRequests, backupRequests: config.geminiRequests, batchMinutes: config.batchMinutes,
 })
 const reminders = createReminders({ settings, tasks, updates, telegram, morning: config.morning })
 
@@ -79,12 +81,12 @@ const statusText = () => [
   `WhatsApp: ${whatsapp.status.connected ? 'connected' : whatsapp.status.stopped ?? 'reconnecting'}`,
   `Chats picked: ${chats.pickedCount()}`,
   `Vox: ${voxProblem ?? 'connected'}`,
-  brain ? brain.status() : 'AI: OPENROUTER_API_KEY is empty in .env',
+  brain ? brain.status() : 'AI: no key in .env',
   `Alexa brief: ${config.alexaBrief ? 'on' : 'off'}`,
 ].join('\n')
 /** Answers at once and sends the result later, so buttons keep working while the AI reads. */
 function startSync() {
-  if (!brain) return 'OPENROUTER_API_KEY is empty in .env, so I cannot read messages.'
+  if (!brain) return 'There is no AI key in .env, so I cannot read messages.'
   const count = messages.countWaiting()
   if (!count) return 'No new messages to read.'
   brain.readNow()
@@ -117,7 +119,7 @@ if (brain) {
   loops.push(every(20 * SECOND, 'Reading messages', () => brain.tick()))
   loops.push(every(SECOND, 'Manual sync', () => answerRequest(settings, brain)))
 }
-else log('OPENROUTER_API_KEY is empty, so messages are only saved for now.')
+else log('There is no AI key in .env, so messages are only saved for now.')
 if (config.alexaBrief) loops.push(every(10 * MINUTE, 'Alexa brief', () => brief.publish()))
 
 let stopping = false
