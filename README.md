@@ -23,16 +23,15 @@ It runs quietly on a spare Linux laptop. The AI runs online, so an old one is en
 ## How it works
 
 ```mermaid
-flowchart LR
-    A[WhatsApp<br>chosen chats] --> B[(Laptop)]
-    B --> C{Sort}
-    C -->|chatter| D[Ignored]
-    C -->|matters| E[Find task,<br>date, summary]
-    E -->|clear| F[Vox checklist]
-    E -->|unclear| G[Question on Telegram]
-    G -->|your answer| F
-    F <--> H[Reminders on Telegram]
-    F --> I[Alexa brief]
+flowchart TD
+    A[Chosen WhatsApp chats] --> B{Does it matter?}
+    B -->|no| C[Ignored]
+    B -->|yes| D[Find the task, date and summary]
+    D -->|clear| F[Vox checklist]
+    D -->|unclear| E[Question on Telegram]
+    E -->|your answer| F
+    F --> G[Telegram reminders]
+    F --> H[Alexa brief]
 ```
 
 Messages are read in batches every 45 minutes, so the free AI limits last the day.
